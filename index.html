@@ -3454,5 +3454,171 @@ init();
 
 </script>
 
+
+<script id="nacaff-enhancements">
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const MF = "https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=bbs039&menu_grp=MENU_NEW03&menu_no=4847&ntctxt_no=22484";
+const KF = "https://various.foodsafetykorea.go.kr/nutrient/general/food/detail.do?searchFoodCd=";
+const FDA = "https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much";
+const na = (name, aliases, mg, unit, url=MF, source="식품안전나라 외식 자료 (2014)") =>
+  ({name,aliases,mg,unit,url,source,type:"sodium"});
+const caf = (name,aliases,mg,range,unit="355 mL",url=FDA,source="미국 FDA 일반 음료 자료") =>
+  ({name,aliases,mg,range,unit,url,source,type:"caffeine"});
+const foods = [
+  na("김밥 (가정식)",["김밥"],307,"100 g",KF+"D101-007000000-0001","식약처 K-FIND"),
+  na("떡볶이 (가정식)",["떡볶이"],391,"100 g",KF+"D110-467000000-0001","식약처 K-FIND"),
+  na("라면 (조리된 음식)",["라면","컵라면","국물라면"],283,"100 g",KF+"D103-148000000-0001","식약처 K-FIND"),
+  na("삼계탕",[],1311,"1인분"),na("카레라이스",["카레"],1089,"1인분"),
+  na("잡채밥",[],1908,"1인분"),na("불고기덮밥",["불고기 덮밥"],1499,"1인분"),
+  na("짜장면",["자장면"],2392,"1인분"),na("콩국수",[],945,"1인분"),
+  na("제육덮밥",["제육"],1538,"1인분"),na("소머리국밥",["국밥"],823,"1인분"),
+  na("해물칼국수",["칼국수"],2355,"1인분"),na("꼬리곰탕",["곰탕"],766,"1인분"),
+  na("비빔냉면",["냉면"],1664,"1인분"),na("오므라이스",[],1483,"1인분"),
+  na("알밥",[],1339,"1인분"),na("비빔밥",[],1337,"1인분"),
+  na("쫄면",[],1346,"1인분"),na("새우볶음밥",["볶음밥"],1395,"1인분"),
+  na("물냉면",["냉면"],2618,"1인분"),na("짬뽕",[],4000,"1인분"),
+  na("만둣국",["만두국"],2368,"1인분"),na("회덮밥",[],744,"1인분"),
+  na("우동",[],2390,"1인분"),na("오징어덮밥",[],1623,"1인분"),
+  na("추어탕",[],2046,"1인분"),
+  na("라면 (식약처 홍보 예시)",["라면","컵라면"],1800,"예시 1회분","https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=NAINFO&menu_grp=MENU_NEW03&menu_no=2912","식품안전나라 홍보 예시"),
+  na("김치찌개 (식약처 홍보 예시)",["김치찌개"],2000,"예시 1회분","https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=NAINFO&menu_grp=MENU_NEW03&menu_no=2912","식품안전나라 홍보 예시"),
+  caf("일반 추출 커피",["커피","드립커피","원두커피"],180,[113,247]),
+  caf("녹차",["그린티"],37,null),
+  caf("홍차",["블랙티"],71,null),
+  caf("카페인 함유 탄산음료",["콜라","탄산음료"],53,[23,83]),
+  caf("에너지음료 (일반 범위)",["에너지드링크","에너지음료"],null,[41,246]),
+  caf("스타벅스 아이스 카페 아메리카노",["스타벅스 아메리카노","아메리카노","아아"],150,null,"Tall 355 mL","https://www.starbucks.co.kr/menu/drink_view.do?product_cd=110563","스타벅스 코리아 제품 정보")
+];
+const norm = s => String(s).toLowerCase().replace(/[\s·()\-]/g,"");
+function matches(type,query) {
+  const q=norm(query);
+  return foods.filter(f=>f.type===type && (!q || [f.name,...f.aliases].some(x=>norm(x).includes(q))));
+}
+function estimate(food,multiplier) {
+  return food.mg===null ? null : Math.round(food.mg*multiplier*10)/10;
+}
+function attachSearch(type) {
+  const name=$(type+"Name"), mg=$(type+"Mg");
+  const panel=document.createElement("div");
+  panel.className="ramen-note";
+  panel.style.margin="0 0 16px";
+  panel.innerHTML='<strong>식품 함량 찾아보기</strong><div class="setting-desc">식품명을 입력하거나 아래 항목을 선택하세요. 표시된 값은 참고값이며 실제 제품 표시가 우선입니다.</div><div class="nc-results" aria-live="polite"></div><div class="nc-portion" hidden><label style="display:block;margin:12px 0 6px">기준 분량의 배수 (실제 먹거나 마신 양)</label><input type="number" min="0.01" step="any" value="1" aria-label="기준 분량의 배수"><div class="setting-desc nc-detail" aria-live="polite"></div></div><a style="color:var(--blue2)" href="https://various.foodsafetykorea.go.kr/nutrient/general/food/list.do" target="_blank" rel="noopener noreferrer">식약처 전체 식품 DB에서 검색</a>';
+  name.closest(".field").after(panel);
+  const result=panel.querySelector(".nc-results"), portion=panel.querySelector(".nc-portion"), qty=portion.querySelector("input"), detail=portion.querySelector(".nc-detail");
+  let selected=null, lastAuto=null;
+  function clearSelection() {
+    if(lastAuto!==null && mg.value!=="" && Number(mg.value)===lastAuto) mg.value="";
+    selected=null;lastAuto=null;portion.hidden=true;qty.value="1";detail.replaceChildren();
+  }
+  function fill() {
+    if(!selected)return;
+    const n=Number(qty.value);
+    detail.replaceChildren();
+    if(!Number.isFinite(n)||n<=0){ if(lastAuto!==null && Number(mg.value)===lastAuto) mg.value="";lastAuto=null;detail.textContent="실제 분량을 입력해 주세요.";return;}
+    const value=estimate(selected,n);
+    if(value!==null){ mg.value=String(value);lastAuto=value; }
+    else {mg.value="";lastAuto=null;}
+    const info=document.createElement("span");
+    info.textContent=selected.unit+" 기준 · "+(selected.range ? "참고 범위 "+selected.range.join("~")+" mg"+(selected.mg!==null?" (중간값으로 추정)":" — 제품 표시값을 직접 입력") : selected.mg+" mg")+" · "+(value!==null?"입력값 "+value+" mg (수정 가능)":"함량 직접 입력")+" · ";
+    const link=document.createElement("a");link.href=selected.url;link.target="_blank";link.rel="noopener noreferrer";link.style.color="var(--blue2)";link.textContent=selected.source;
+    detail.append(info,link);
+  }
+  function choose(food){
+    clearSelection();selected=food;name.value=food.name;qty.value="1";portion.hidden=false;fill();render();
+  }
+  function render(){
+    result.replaceChildren();
+    const list=selected?[selected]:matches(type,name.value);
+    if(!list.length){result.textContent="등록된 항목이 없습니다. 제품 영양표시를 직접 입력해 주세요.";return;}
+    const wrap=document.createElement("div");wrap.className="chips";
+    const subset=list.slice(0,10);
+    subset.forEach(food=>{
+      const b=document.createElement("button");b.type="button";b.className="chip";b.textContent=food.name+" · "+(food.range?food.range.join("~")+" mg":food.mg+" mg")+" / "+food.unit;
+      b.setAttribute("aria-pressed",String(food===selected));
+      b.addEventListener("click",()=>choose(food));wrap.append(b);
+    });
+    result.append(wrap);
+    if(list.length>subset.length){const p=document.createElement("div");p.className="setting-desc";p.textContent=list.length+"개 항목 중 10개 표시 · 식품명을 입력하면 검색 범위가 좁아집니다.";result.append(p);}
+  }
+  name.addEventListener("input",()=>{
+    clearSelection();
+    const list=matches(type,name.value);
+    const exact=list.filter(f=>[f.name,...f.aliases].some(x=>norm(x)===norm(name.value)));
+    if(name.value.trim() && exact.length===1) choose(exact[0]);else render();
+  });
+  qty.addEventListener("input",fill);
+  const form=name.closest(".form-card");
+  form.querySelector(".primary").addEventListener("click",()=>{if(!name.value){clearSelection();render();}});
+  render();
+}
+attachSearch("sodium");attachSearch("caffeine");
+const oldNa=window.fillSodiumName, oldCaf=window.fillCaffeineName;
+window.fillSodiumName=function(n){oldNa(n);$("sodiumName").dispatchEvent(new Event("input"));};
+window.fillCaffeineName=function(n){oldCaf(n);$("caffeineName").dispatchEvent(new Event("input"));};
+
+// Opt-in, local-only diary reminder. Calendar export is independent of page timers.
+const key="nacaff_reminder_v1";
+const defaults={enabled:false,time:"21:00",last:"",done:""};
+function loadReminder(){try{return {...defaults,...JSON.parse(localStorage.getItem(key)||"{}")};}catch{return {...defaults};}}
+let reminder=loadReminder();
+function persist(){localStorage.setItem(key,JSON.stringify(reminder));}
+const setting=document.createElement("section");
+setting.className="card span-12 pad";
+setting.innerHTML='<div class="section-title">섭취 일기 알림</div><div class="section-sub" style="margin-bottom:18px">원할 때만 기록을 돌아보세요. 기록하지 않아도 괜찮습니다.</div><div class="setting-row"><label style="display:flex;align-items:center;gap:10px"><input id="ncEnabled" type="checkbox" style="width:auto">매일 일기 알림 사용</label><div class="setting-desc">페이지가 열려 있을 때 알림을 표시합니다. 브라우저 알림은 지원 및 권한에 따라 달라집니다.</div><div class="field"><label for="ncTime">알림 시각 (기기 현지 시간)</label><input id="ncTime" type="time"></div><div class="chips"><button type="button" id="ncSave" class="secondary">알림 설정 저장</button><button type="button" id="ncPermission" class="secondary">브라우저 알림 허용</button><button type="button" id="ncTest" class="secondary">알림 미리보기</button></div><p id="ncStatus" class="setting-desc" role="status"></p></div><div class="setting-row"><div class="setting-name">페이지를 닫아도 알림 받기</div><div class="setting-desc">매일 반복되는 .ics 일정을 내려받아 휴대폰 또는 컴퓨터 캘린더에 추가하세요. 캘린더 앱에서 알림이 켜져 있는지 확인해 주세요. 시간을 바꾸면 기존 일정을 삭제하고 새 일정을 가져오세요.</div><button type="button" id="ncCalendar" class="secondary">반복 알림 일정 다운로드 (.ics)</button></div><div class="setting-row"><button type="button" id="ncDone" class="secondary">오늘 일기 확인 완료</button><div class="setting-desc">오늘 알림만 건너뜁니다. 캘린더 일정에는 영향을 주지 않습니다.</div></div>';
+$("settings").querySelector(".grid").append(setting);
+const banner=document.createElement("section");
+banner.className="card pad";banner.style.marginBottom="18px";banner.hidden=true;
+banner.innerHTML='<div class="section-title">오늘의 섭취 일기</div><p class="setting-desc">기록할 내용이 있다면 지금 정리해 보세요.</p><div class="chips"><button class="secondary" type="button" id="ncGo">기록 화면 열기</button><button class="secondary" type="button" id="ncDismiss">오늘 알림 닫기</button></div>';
+$("dashboard").prepend(banner);
+function status(message){
+  $("ncStatus").textContent=message || (reminder.enabled?"매일 "+reminder.time+" · 페이지 실행 중 알림":"알림 꺼짐");
+}
+$("ncEnabled").checked=!!reminder.enabled;
+$("ncTime").value=/^\d{2}:\d{2}$/.test(reminder.time)?reminder.time:"21:00";
+function notify(message){
+  toast(message);
+  if("Notification" in window && Notification.permission==="granted"){
+    try{new Notification("NaCaff",{body:message,tag:"nacaff-diary"});}catch(e){/* Mobile browsers may require a service worker. In-page fallback remains. */}
+  }
+}
+function checkReminder(){
+  const now=new Date(), day=dateKey(now), time=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
+  if(!reminder.enabled||reminder.done===day||time<reminder.time){banner.hidden=true;return;}
+  banner.hidden=false;
+  if(reminder.last!==day){reminder.last=day;persist();notify("오늘의 섭취 일기를 확인할 시간입니다.");}
+}
+$("ncSave").addEventListener("click",()=>{
+  if(!/^\d{2}:\d{2}$/.test($("ncTime").value)){status("알림 시각을 입력해 주세요.");return;}
+  reminder.enabled=$("ncEnabled").checked;reminder.time=$("ncTime").value;persist();status("설정 저장 완료 · "+(reminder.enabled?reminder.time:"알림 꺼짐"));checkReminder();
+});
+$("ncPermission").addEventListener("click",async()=>{
+  if(!("Notification" in window)){status("이 브라우저에서는 시스템 알림을 지원하지 않습니다. 캘린더 알림을 이용하세요.");return;}
+  try{const p=await Notification.requestPermission();status(p==="granted"?"브라우저 알림 허용됨 · 모바일에서는 캘린더 알림을 권장합니다.":"브라우저 알림 미허용 · 페이지 내 알림은 사용할 수 있습니다.");}catch{status("브라우저 알림을 사용할 수 없습니다. 캘린더 알림을 이용하세요.");}
+});
+$("ncTest").addEventListener("click",()=>notify("알림 미리보기: 기록할 내용이 있다면 일기를 확인하세요."));
+function done(){reminder.done=dateKey();persist();banner.hidden=true;status("오늘의 페이지 알림을 닫았습니다.");}
+$("ncDone").addEventListener("click",done);$("ncDismiss").addEventListener("click",done);
+$("ncGo").addEventListener("click",()=>goTab("add"));
+function localStamp(d){return dateKey(d).replaceAll("-","")+"T"+String(d.getHours()).padStart(2,"0")+String(d.getMinutes()).padStart(2,"0")+"00";}
+$("ncCalendar").addEventListener("click",()=>{
+  const time=$("ncTime").value;if(!/^\d{2}:\d{2}$/.test(time)){status("알림 시각을 입력해 주세요.");return;}
+  const [h,m]=time.split(":").map(Number),start=new Date();start.setHours(h,m,0,0);if(start<=new Date())start.setDate(start.getDate()+1);
+  const end=new Date(start.getTime()+5*60000);
+  const stamp=new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"");
+  const uid="nacaff-"+(crypto.randomUUID?crypto.randomUUID():Date.now())+"@a717011.github.io";
+  const ics=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//NaCaff//Diary Reminder//KO","CALSCALE:GREGORIAN","BEGIN:VEVENT","UID:"+uid,"DTSTAMP:"+stamp,"DTSTART:"+localStamp(start),"DTEND:"+localStamp(end),"RRULE:FREQ=DAILY","SUMMARY:NaCaff 섭취 일기 확인","DESCRIPTION:기록할 내용이 있다면 확인하세요.","URL:https://a717011.github.io/Jamin-proj/","BEGIN:VALARM","TRIGGER:PT0M","ACTION:DISPLAY","DESCRIPTION:NaCaff 일기 확인","END:VALARM","END:VEVENT","END:VCALENDAR",""].join("\r\n");
+  const url=URL.createObjectURL(new Blob([ics],{type:"text/calendar;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="NaCaff-diary-reminder.ics";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  status("캘린더 파일을 생성했습니다. 캘린더 앱에서 가져오기와 알림 설정을 완료해 주세요.");
+});
+window.addEventListener("focus",checkReminder);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkReminder();});
+window.addEventListener("storage",e=>{if(e.key===key){reminder=loadReminder();$("ncEnabled").checked=reminder.enabled;$("ncTime").value=reminder.time;status();checkReminder();}});
+setInterval(checkReminder,30000);
+status();checkReminder();
+})();
+</script>
+
 </body>
 </html>
